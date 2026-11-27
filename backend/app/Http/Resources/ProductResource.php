@@ -3,9 +3,9 @@
 namespace App\Http\Resources;
 
 use App\Models\Product;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Représentation publique d'un produit du catalogue.
@@ -43,11 +43,20 @@ class ProductResource extends JsonResource
             'min_stock_alert' => $this->min_stock_alert,
             'is_active' => $this->is_active,
             'is_low_stock' => $this->stock_quantity <= $this->min_stock_alert,
-            'image_url' => $this->image_path === null
-                ? null
-                : Storage::disk('public')->url($this->image_path),
+            'image_url' => $this->imageUrl($this->image_path),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];
+    }
+
+    private function imageUrl(?string $imagePath): ?string
+    {
+        if ($imagePath === null) {
+            return null;
+        }
+
+        $path = parse_url(Storage::disk('public')->url($imagePath), PHP_URL_PATH);
+
+        return is_string($path) ? $path : null;
     }
 }

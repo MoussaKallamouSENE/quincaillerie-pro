@@ -590,18 +590,6 @@ aside ::-webkit-scrollbar-thumb {
   color: rgb(240 253 244);
 }
 
-.pos-product-photo {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 0.75rem;
-  background: linear-gradient(135deg, rgb(16 185 129 / 35%), rgb(5 150 105 / 30%));
-  color: rgb(240 253 244);
-  font-weight: 800;
-}
-
 .pos-cart-subtotal {
   font-weight: 800;
   color: rgb(110 231 183);
@@ -695,11 +683,6 @@ aside ::-webkit-scrollbar-thumb {
 .pos-cart-workspace .pos-cart-line-meta,
 .pos-cart-workspace .pos-cart-subtitle {
   color: #6b7280;
-}
-
-.pos-cart-workspace .pos-product-photo {
-  background: #dcfce7;
-  color: #15803d;
 }
 
 .pos-cart-workspace .pos-qty-control {

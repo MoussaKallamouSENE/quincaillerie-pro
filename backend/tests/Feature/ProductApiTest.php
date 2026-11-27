@@ -220,6 +220,122 @@ class ProductApiTest extends TestCase
         $this->assertDatabaseCount('products', 0);
     }
 
+    public function test_creating_a_product_rejects_a_zero_sale_price(): void
+    {
+        $this->authenticate();
+
+        $response = $this->postJson('/api/products', $this->productPayload([
+            'sale_price' => 0,
+        ]));
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors('sale_price')
+            ->assertJsonPath('errors.sale_price.0', 'Le prix de vente doit être supérieur à zéro.');
+
+        $this->assertDatabaseCount('products', 0);
+    }
+
+    public function test_updating_a_product_rejects_a_zero_sale_price(): void
+    {
+        $this->authenticate();
+
+        $product = Product::factory()->create(['sale_price' => 60000]);
+
+        $this->putJson("/api/products/{$product->id}", ['sale_price' => 0])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('sale_price');
+
+        $this->assertSame('60000.00', $product->fresh()->sale_price);
+    }
+
+    public function test_creating_a_product_accepts_an_integer_sale_price(): void
+    {
+        $this->authenticate();
+
+        foreach ([1250, 1251] as $price) {
+            $this->postJson('/api/products', $this->productPayload([
+                'sku' => 'PRD-'.($price + 1000),
+                'sale_price' => $price,
+            ]))->assertCreated();
+
+            $this->assertDatabaseHas('products', ['sale_price' => $price]);
+        }
+    }
+
+    public function test_creating_a_product_rejects_a_decimal_sale_price(): void
+    {
+        $this->authenticate();
+
+        foreach (['1250.50', '1250,50', '1e3', '+1250'] as $price) {
+            $this->postJson('/api/products', $this->productPayload(['sale_price' => $price]))
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('sale_price')
+                ->assertJsonPath('errors.sale_price.0', 'Le prix de vente doit être un nombre entier de FCFA.');
+        }
+
+        $this->assertDatabaseCount('products', 0);
+    }
+
+    public function test_creating_a_product_rejects_a_negative_sale_price(): void
+    {
+        $this->authenticate();
+
+        $this->postJson('/api/products', $this->productPayload(['sale_price' => -100]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('sale_price')
+            ->assertJsonPath('errors.sale_price.0', 'Le prix de vente doit être supérieur à zéro.');
+
+        $this->assertDatabaseCount('products', 0);
+    }
+
+    public function test_updating_a_product_rejects_a_malformed_sale_price(): void
+    {
+        $this->authenticate();
+
+        $product = Product::factory()->create(['sale_price' => 60000]);
+
+        foreach (['1250.50', '1250,50', '1e3', '+1250'] as $price) {
+            $this->putJson("/api/products/{$product->id}", ['sale_price' => $price])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('sale_price')
+                ->assertJsonPath('errors.sale_price.0', 'Le prix de vente doit être un nombre entier de FCFA.');
+        }
+
+        $this->assertSame('60000.00', $product->fresh()->sale_price);
+    }
+
+    public function test_updating_a_product_rejects_a_negative_sale_price(): void
+    {
+        $this->authenticate();
+
+        $product = Product::factory()->create(['sale_price' => 60000]);
+
+        $this->putJson("/api/products/{$product->id}", ['sale_price' => -100])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('sale_price')
+            ->assertJsonPath('errors.sale_price.0', 'Le prix de vente doit être supérieur à zéro.');
+
+        $this->assertSame('60000.00', $product->fresh()->sale_price);
+    }
+
+    public function test_updating_a_product_accepts_another_integer_sale_price(): void
+    {
+        $this->authenticate();
+
+        foreach ([1250, 1251] as $price) {
+            $product = Product::factory()->create(['sale_price' => 60000]);
+
+            $this->putJson("/api/products/{$product->id}", ['sale_price' => $price])
+                ->assertOk()
+                ->assertJsonPath('data.sale_price', $price.'.00');
+
+            $this->assertDatabaseHas('products', [
+                'id' => $product->id,
+                'sale_price' => $price,
+            ]);
+        }
+    }
+
     public function test_creating_a_product_rejects_unknown_relations_and_duplicate_sku(): void
     {
         $this->authenticate();
@@ -329,9 +445,11 @@ class ProductApiTest extends TestCase
         ]);
 
         $this->deleteJson("/api/products/{$product->id}")
-            ->assertConflict();
+            ->assertConflict()
+            ->assertJsonPath('code', 'product_has_history');
 
         $this->assertDatabaseHas('products', ['id' => $product->id]);
+        $this->assertDatabaseHas('sale_items', ['product_id' => $product->id]);
     }
 
     public function test_a_product_with_purchase_history_cannot_be_deleted(): void
@@ -357,9 +475,11 @@ class ProductApiTest extends TestCase
         ]);
 
         $this->deleteJson("/api/products/{$product->id}")
-            ->assertConflict();
+            ->assertConflict()
+            ->assertJsonPath('code', 'product_has_history');
 
         $this->assertDatabaseHas('products', ['id' => $product->id]);
+        $this->assertDatabaseHas('purchase_items', ['product_id' => $product->id]);
     }
 
     public function test_a_product_with_stock_history_cannot_be_deleted(): void
@@ -378,9 +498,92 @@ class ProductApiTest extends TestCase
         ]);
 
         $this->deleteJson("/api/products/{$product->id}")
-            ->assertConflict();
+            ->assertConflict()
+            ->assertJsonPath('code', 'product_has_history');
 
         $this->assertDatabaseHas('products', ['id' => $product->id]);
+        $this->assertDatabaseHas('stock_movements', ['product_id' => $product->id]);
+    }
+
+    public function test_a_product_with_history_can_be_deactivated_without_losing_history(): void
+    {
+        $this->authenticate();
+
+        $product = Product::factory()->create([
+            'name' => 'Vis historique',
+            'sku' => 'HIST-0001',
+            'sale_price' => 1500,
+            'stock_quantity' => 8,
+        ]);
+        $sale = Sale::factory()->create();
+
+        SaleItem::create([
+            'sale_id' => $sale->id,
+            'product_id' => $product->id,
+            'quantity' => 2,
+            'unit_price' => 1500,
+            'subtotal' => 3000,
+        ]);
+        StockMovement::create([
+            'product_id' => $product->id,
+            'user_id' => User::factory()->create()->id,
+            'type' => 'out',
+            'quantity' => 2,
+            'reference' => 'MVT-HIST-0001',
+            'note' => 'Vente de test',
+        ]);
+
+        $this->patchJson("/api/products/{$product->id}", ['is_active' => false])
+            ->assertOk()
+            ->assertJsonPath('data.is_active', false)
+            ->assertJsonPath('data.name', 'Vis historique')
+            ->assertJsonPath('data.sku', 'HIST-0001')
+            ->assertJsonPath('data.stock_quantity', 8);
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'is_active' => false,
+            'name' => 'Vis historique',
+            'sku' => 'HIST-0001',
+            'stock_quantity' => 8,
+        ]);
+        $this->assertDatabaseHas('sale_items', [
+            'sale_id' => $sale->id,
+            'product_id' => $product->id,
+            'quantity' => 2,
+        ]);
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $product->id,
+            'reference' => 'MVT-HIST-0001',
+        ]);
+    }
+
+    public function test_an_inactive_product_can_be_reactivated_with_only_is_active(): void
+    {
+        $this->authenticate();
+
+        $product = Product::factory()->create([
+            'is_active' => false,
+            'name' => 'Vis réactivée',
+            'sku' => 'REACT-0001',
+            'sale_price' => 2500,
+            'stock_quantity' => 6,
+        ]);
+
+        $this->patchJson("/api/products/{$product->id}", ['is_active' => true])
+            ->assertOk()
+            ->assertJsonPath('data.is_active', true)
+            ->assertJsonPath('data.name', 'Vis réactivée')
+            ->assertJsonPath('data.sku', 'REACT-0001')
+            ->assertJsonPath('data.stock_quantity', 6);
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'is_active' => true,
+            'name' => 'Vis réactivée',
+            'sku' => 'REACT-0001',
+            'stock_quantity' => 6,
+        ]);
     }
 
     public function test_creating_a_product_records_its_initial_stock(): void

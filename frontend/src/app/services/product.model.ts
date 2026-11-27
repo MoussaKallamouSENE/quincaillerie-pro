@@ -90,6 +90,7 @@ export interface ProductDraft {
   sale_price: number;
   stock_quantity: number;
   min_stock_alert: number;
+  is_active?: boolean;
   /** Photo du produit, facultative. */
   image?: File | null;
 }

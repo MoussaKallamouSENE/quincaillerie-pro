@@ -2,21 +2,27 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\InvalidProductImageException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreProductRequest;
 use App\Http\Requests\UpdateProductRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use App\Models\StockMovement;
+use App\Services\ProductImageService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Support\Arr;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 class ProductController extends Controller
 {
@@ -24,6 +30,8 @@ class ProductController extends Controller
      * Nombre maximum de produits renvoyes par page.
      */
     private const MAX_PER_PAGE = 100;
+
+    public function __construct(private readonly ProductImageService $productImages) {}
 
     /**
      * Display a paginated listing of the catalogue.
@@ -69,26 +77,36 @@ class ProductController extends Controller
             unset($data['image'], $data['remove_image']);
 
             $imagePath = null;
-            if ($request->hasFile('image')) {
-                $imagePath = $request->file('image')->store('products', 'public');
+
+            try {
+                $image = $request->file('image');
+                if ($image instanceof UploadedFile) {
+                    $imagePath = $this->storeProductImage($image);
+                }
+
+                $product = Product::create(array_merge($data, ['image_path' => $imagePath]));
+
+                $initialStock = (int) $product->stock_quantity;
+
+                if ($initialStock > 0) {
+                    StockMovement::create([
+                        'product_id' => $product->id,
+                        'user_id' => $request->user()->id,
+                        'type' => 'in',
+                        'quantity' => $initialStock,
+                        'reference' => 'INIT-'.$product->sku,
+                        'note' => 'Stock initial à la création du produit',
+                    ]);
+                }
+
+                return $product;
+            } catch (Throwable $exception) {
+                if ($imagePath !== null) {
+                    Storage::disk('public')->delete($imagePath);
+                }
+
+                throw $exception;
             }
-
-            $product = Product::create(array_merge($data, ['image_path' => $imagePath]));
-
-            $initialStock = (int) $product->stock_quantity;
-
-            if ($initialStock > 0) {
-                StockMovement::create([
-                    'product_id' => $product->id,
-                    'user_id' => $request->user()->id,
-                    'type' => 'in',
-                    'quantity' => $initialStock,
-                    'reference' => 'INIT-'.$product->sku,
-                    'note' => 'Stock initial à la création du produit',
-                ]);
-            }
-
-            return $product;
         });
 
         // Le modele en memoire ignore les valeurs par defaut de la base
@@ -113,7 +131,7 @@ class ProductController extends Controller
      */
     public function update(UpdateProductRequest $request, Product $product): JsonResponse
     {
-        $product = DB::transaction(function () use ($request, $product): Product {
+        $result = DB::transaction(function () use ($request, $product): array {
             $lockedProduct = Product::query()
                 ->lockForUpdate()
                 ->findOrFail($product->id);
@@ -123,46 +141,69 @@ class ProductController extends Controller
 
             unset($data['image'], $data['remove_image']);
 
-            if ($request->boolean('remove_image') && $lockedProduct->image_path !== null) {
-                Storage::disk('public')->delete($lockedProduct->image_path);
-                $lockedProduct->image_path = null;
-            }
+            $previousImagePath = $lockedProduct->image_path;
+            $newImagePath = null;
+            $imageToDelete = null;
 
-            if ($request->hasFile('image')) {
-                if ($lockedProduct->image_path !== null) {
-                    Storage::disk('public')->delete($lockedProduct->image_path);
+            try {
+                $image = $request->file('image');
+                if ($image instanceof UploadedFile) {
+                    $newImagePath = $this->storeProductImage($image);
+                    $lockedProduct->image_path = $newImagePath;
+                    $imageToDelete = $previousImagePath;
+                } elseif ($request->boolean('remove_image') && $previousImagePath !== null) {
+                    $lockedProduct->image_path = null;
+                    $imageToDelete = $previousImagePath;
                 }
 
-                $lockedProduct->image_path = $request->file('image')->store('products', 'public');
-            }
+                $lockedProduct->fill($data);
+                $lockedProduct->save();
 
-            $lockedProduct->fill($data);
-            $lockedProduct->save();
+                if (array_key_exists('stock_quantity', $data)) {
+                    $after = (int) $lockedProduct->stock_quantity;
+                    $delta = $after - $before;
 
-            if (array_key_exists('stock_quantity', $data)) {
-                $after = (int) $lockedProduct->stock_quantity;
-                $delta = $after - $before;
-
-                if ($delta !== 0) {
-                    StockMovement::create([
-                        'product_id' => $lockedProduct->id,
-                        'user_id' => $request->user()->id,
-                        'type' => 'adjustment',
-                        'quantity' => $delta,
-                        'reference' => 'MVT-'.Str::upper(Str::random(10)),
-                        'note' => sprintf(
-                            'Modification de la fiche produit (stock : %d -> %d)',
-                            $before,
-                            $after,
-                        ),
-                    ]);
+                    if ($delta !== 0) {
+                        StockMovement::create([
+                            'product_id' => $lockedProduct->id,
+                            'user_id' => $request->user()->id,
+                            'type' => 'adjustment',
+                            'quantity' => $delta,
+                            'reference' => 'MVT-'.Str::upper(Str::random(10)),
+                            'note' => sprintf(
+                                'Modification de la fiche produit (stock : %d -> %d)',
+                                $before,
+                                $after,
+                            ),
+                        ]);
+                    }
                 }
-            }
 
-            return $lockedProduct;
+                return [
+                    'product' => $lockedProduct,
+                    'image_to_delete' => $imageToDelete,
+                ];
+            } catch (Throwable $exception) {
+                if ($newImagePath !== null) {
+                    Storage::disk('public')->delete($newImagePath);
+                }
+
+                throw $exception;
+            }
         });
 
-        return ProductResource::make($product->load(['category', 'unit']))
+        if ($result['image_to_delete'] !== null) {
+            try {
+                Storage::disk('public')->delete($result['image_to_delete']);
+            } catch (Throwable $exception) {
+                Log::warning('Nettoyage de la photo produit impossible', [
+                    'path' => $result['image_to_delete'],
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+        }
+
+        return ProductResource::make($result['product']->load(['category', 'unit']))
             ->response()
             ->setStatusCode(Response::HTTP_OK);
     }
@@ -183,18 +224,46 @@ class ProductController extends Controller
         ) {
             return response()->json([
                 'message' => 'Ce produit possède un historique (ventes, achats ou mouvements). Désactivez-le plutôt que de le supprimer.',
+                'code' => 'product_has_history',
             ], Response::HTTP_CONFLICT);
         }
 
-        if ($product->image_path !== null) {
-            Storage::disk('public')->delete($product->image_path);
-        }
+        $imagePath = $product->image_path;
 
         $product->delete();
+
+        if ($imagePath !== null) {
+            try {
+                Storage::disk('public')->delete($imagePath);
+            } catch (Throwable $exception) {
+                Log::warning('Nettoyage de la photo produit impossible', [
+                    'path' => $imagePath,
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+        }
 
         return response()->json([
             'message' => 'Produit supprimé.',
         ]);
+    }
+
+    private function storeProductImage(UploadedFile $image): string
+    {
+        try {
+            $normalized = $this->productImages->normalize($image);
+        } catch (InvalidProductImageException $exception) {
+            throw ValidationException::withMessages(['image' => $exception->getMessage()]);
+        }
+
+        $path = 'products/'.Str::random(40).'.'.$normalized['extension'];
+        $written = Storage::disk('public')->put($path, $normalized['contents'], 'public');
+
+        if ($written !== true) {
+            throw new RuntimeException('La photo du produit n’a pas pu être enregistrée.');
+        }
+
+        return $path;
     }
 
     /**

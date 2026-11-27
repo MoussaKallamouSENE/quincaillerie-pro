@@ -13,8 +13,8 @@
         >
           <p class="text-[11px] tracking-wide text-emerald-400/80 uppercase">Caisse ouverte</p>
           <p class="text-sm font-semibold text-slate-100">
-            Fond {{ session.opening_balance | number: '1.2-2' }} · Théorique
-            {{ session.expected_cash | number: '1.2-2' }} FCFA
+            Fond {{ session.opening_balance | number: '1.0-0' }} · Théorique
+            {{ session.expected_cash | number: '1.0-0' }} FCFA
           </p>
         </div>
 
@@ -61,136 +61,151 @@
     }
   </header>
 
-  <!-- Barre d'onglets de travail -->
-  <nav class="pos-workspace-tabs" aria-label="Espaces de travail">
+  <!-- Actions de la caisse : le panier s'ouvre en modale par-dessus le catalogue -->
+  <div class="flex flex-wrap items-center gap-2">
     <button
       type="button"
-      (click)="selectTab('caisse')"
-      [class.pos-workspace-tab--active]="activeTab() === 'caisse'"
-      class="pos-workspace-tab"
+      (click)="closeCartTab()"
+      class="rounded-lg border border-emerald-800/60 px-3.5 py-2 text-sm font-medium text-emerald-300 transition hover:border-emerald-500/60 hover:bg-emerald-900/40"
     >
       Caisse
     </button>
 
     <button
+      #cartTrigger
       type="button"
       (click)="openCartTab()"
-      [class.pos-workspace-tab--active]="activeTab() === 'panier'"
-      class="pos-workspace-tab pos-workspace-tab--closable"
+      [attr.aria-expanded]="activeTab() === 'panier'"
+      aria-haspopup="dialog"
+      class="inline-flex items-center gap-2 rounded-lg border border-emerald-800/60 bg-emerald-950/40 px-3.5 py-2 text-sm font-semibold text-slate-200 transition hover:border-emerald-500/60 hover:bg-emerald-900/40"
     >
-      <span>Panier ({{ cartCount() }})</span>
-      <span
-        role="button"
-        tabindex="0"
-        (click)="closeCartTab(); $event.stopPropagation()"
-        (keydown.enter)="closeCartTab(); $event.stopPropagation()"
-        class="pos-workspace-tab__close"
-        aria-label="Fermer l'onglet Panier"
-      >
-        ×
-      </span>
+      Panier ({{ cartCount() }})
+      @if (cartCount() > 0) {
+        <span class="text-emerald-300">· {{ cartTotal() | number: '1.0-0' }} FCFA</span>
+      }
     </button>
-  </nav>
+  </div>
 
-  <!-- Corps : catalogue a gauche, panier a droite -->
-  <div class="flex-1">
-    @if (activeTab() === 'caisse') {
-    <!-- Catalogue -->
-    <section class="flex min-w-0 flex-col gap-4">
-      <!-- Recherche -->
-      <div class="relative">
-        <svg
-          class="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-slate-500"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-          aria-hidden="true"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            d="m21 21-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607Z"
-          />
-        </svg>
-        <input
-          type="search"
-          [value]="searchTerm()"
-          (input)="onSearch($event)"
-          placeholder="Rechercher un produit par nom ou SKU…"
-          aria-label="Rechercher un produit par nom ou SKU"
-          class="w-full rounded-xl border border-emerald-800/50 bg-[#153322] py-3 pr-4 pl-12 text-sm text-slate-100 placeholder-slate-500 transition focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+  <!-- Catalogue : toujours visible derriere le panneau du panier -->
+  <section class="flex min-w-0 flex-1 flex-col gap-4">
+    <!-- Recherche -->
+    <div class="relative">
+      <svg
+        class="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-slate-500"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        aria-hidden="true"
+      >
+        <path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          d="m21 21-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607Z"
         />
-      </div>
+      </svg>
+      <input
+        type="search"
+        [value]="searchTerm()"
+        (input)="onSearch($event)"
+        (keydown.enter)="onSearchEnter()"
+        placeholder="Rechercher un produit par nom ou SKU…"
+        aria-label="Rechercher un produit par nom ou SKU"
+        class="w-full rounded-xl border border-emerald-800/50 bg-[#153322] py-3 pr-4 pl-12 text-sm text-slate-100 placeholder-slate-500 transition focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+      />
+    </div>
 
-      <!-- Erreur de session -->
-      @if (sessionError(); as error) {
-        <div class="rounded-xl border border-red-500/30 bg-red-500/10 p-6 text-center" role="alert">
-          <p class="text-sm font-medium text-red-300">{{ error }}</p>
-          <button
-            type="button"
-            (click)="onRetrySession()"
-            class="mt-4 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-400"
-          >
-            Réessayer
-          </button>
-        </div>
-      } @else if (productsLoading()) {
-        <!-- Chargement -->
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
-          @for (placeholder of [1, 2, 3, 4, 5, 6]; track placeholder) {
-            <div
-              class="h-28 animate-pulse rounded-xl border border-emerald-800/40 bg-[#153322]"
-            ></div>
-          }
-        </div>
-      } @else if (productsError(); as error) {
-        <div class="rounded-xl border border-red-500/30 bg-red-500/10 p-6 text-center" role="alert">
-          <p class="text-sm font-medium text-red-300">{{ error }}</p>
-        </div>
-      } @else if (isEmptySearch()) {
-        <div
-          class="rounded-xl border border-dashed border-emerald-800/60 bg-[#153322]/50 p-10 text-center"
+    <!-- Erreur de session -->
+    @if (sessionError(); as error) {
+      <div class="rounded-xl border border-red-500/30 bg-red-500/10 p-6 text-center" role="alert">
+        <p class="text-sm font-medium text-red-300">{{ error }}</p>
+        <button
+          type="button"
+          (click)="onRetrySession()"
+          class="mt-4 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-400"
         >
-          <p class="text-sm font-medium text-slate-300">Aucun produit trouvé</p>
-          <p class="mt-1 text-sm text-slate-500">Essayez un autre nom ou une autre référence.</p>
+          Réessayer
+        </button>
+      </div>
+    } @else if (productsLoading()) {
+      <!-- Chargement -->
+      <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4" aria-hidden="true">
+        @for (placeholder of [1, 2, 3, 4, 5, 6, 7, 8]; track placeholder) {
+          <div
+            class="h-56 animate-pulse rounded-2xl border border-emerald-800/40 bg-[#153322]"
+          ></div>
+        }
+      </div>
+    } @else if (productsError(); as error) {
+      <div class="rounded-xl border border-red-500/30 bg-red-500/10 p-6 text-center" role="alert">
+        <p class="text-sm font-medium text-red-300">{{ error }}</p>
+        <button
+          type="button"
+          (click)="reloadCatalogue()"
+          class="mt-4 rounded-lg border border-red-500/40 px-3.5 py-2 text-sm font-semibold text-red-300 transition hover:bg-red-500/15"
+        >
+          Réessayer
+        </button>
+      </div>
+    } @else if (isEmptySearch()) {
+      <div
+        class="rounded-xl border border-dashed border-emerald-800/60 bg-[#153322]/50 p-10 text-center"
+      >
+        <p class="text-sm font-medium text-slate-300">Aucun produit trouvé</p>
+        <p class="mt-1 text-sm text-slate-400">Essayez un autre nom ou une autre référence.</p>
+        <button
+          type="button"
+          (click)="clearSearch()"
+          class="mt-4 rounded-lg border border-emerald-800/60 px-3.5 py-2 text-sm font-medium text-emerald-300 transition hover:border-emerald-500/60 hover:bg-emerald-900/40"
+        >
+          Effacer la recherche
+        </button>
+      </div>
+    } @else {
+      <!-- Resultats : une carte par produit, avec sa photo -->
+      <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+        @for (product of filteredProducts(); track product.id) {
           <button
             type="button"
-            (click)="clearSearch()"
-            class="mt-4 rounded-lg border border-emerald-800/60 px-3.5 py-2 text-sm font-medium text-emerald-300 transition hover:border-emerald-500/60 hover:bg-emerald-900/40"
+            (click)="addToCart(product)"
+            [disabled]="product.stock_quantity <= 0"
+            class="group relative flex flex-col overflow-hidden rounded-2xl border border-emerald-800/50 bg-[#153322] text-left transition hover:border-emerald-500/70 hover:bg-[#19402a] focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:border-emerald-800/50 disabled:hover:bg-[#153322]"
           >
-            Effacer la recherche
-          </button>
-        </div>
-      } @else {
-        <!-- Resultats -->
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          @for (product of filteredProducts(); track product.id) {
-            <button
-              type="button"
-              (click)="addToCart(product)"
-              [disabled]="product.stock_quantity <= 0"
-              class="group flex flex-col justify-between gap-3 rounded-xl border border-emerald-800/50 bg-[#153322] p-4 text-left transition hover:border-emerald-500/70 hover:bg-[#19402a] focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:border-emerald-800/50 disabled:hover:bg-[#153322]"
-            >
-              <span class="flex h-24 items-center justify-center overflow-hidden rounded-lg bg-emerald-950/40">
-                @if (product.image_url) {
-                  <img [src]="product.image_url" [alt]="product.name" class="h-full w-full object-cover" />
-                } @else {
-                  <span class="text-2xl font-bold text-emerald-300">{{ product.name.charAt(0) }}</span>
-                }
-              </span>
-
-              <span class="min-w-0">
-                <span class="block text-sm font-semibold text-slate-100 group-hover:text-white">
-                  {{ product.name }}
+            <span class="flex h-32 w-full items-center justify-center overflow-hidden bg-slate-100 p-1">
+              @if (product.image_url && !hasFailedImage(product.image_url)) {
+                <img
+                  [src]="product.image_url"
+                  [alt]="product.name"
+                  loading="lazy"
+                  decoding="async"
+                  (error)="markImageFailed(product.image_url)"
+                  class="product-image h-full w-full"
+                />
+              } @else {
+                <span class="text-4xl font-bold text-emerald-900/40" aria-hidden="true" title="Photo indisponible">
+                  {{ product.name.charAt(0) }}
                 </span>
-                <span class="mt-1 block text-xs text-slate-500">{{ product.sku }}</span>
-              </span>
+              }
+            </span>
 
-              <span class="flex items-end justify-between gap-2">
+            @if (cartQuantities().get(product.id); as inCart) {
+              <span
+                class="absolute top-2 right-2 rounded-full bg-emerald-500 px-2.5 py-0.5 text-xs font-bold text-emerald-950 shadow-lg"
+              >
+                × {{ inCart }}
+              </span>
+            }
+
+            <span class="flex flex-1 flex-col gap-1 p-3">
+              <span class="text-sm font-semibold text-slate-100 group-hover:text-white">
+                {{ product.name }}
+              </span>
+              <span class="text-xs text-slate-400">{{ product.sku }}</span>
+
+              <span class="mt-auto flex items-end justify-between gap-2 pt-2">
                 <span class="text-base font-bold text-emerald-400">
-                  {{ product.sale_price | number: '1.2-2' }}
-                  <span class="text-[11px] font-normal text-slate-500">FCFA</span>
+                  {{ product.sale_price | number: '1.0-0' }}
+                  <span class="text-[11px] font-normal text-slate-400">FCFA</span>
                 </span>
 
                 @if (product.stock_quantity <= 0) {
@@ -198,6 +213,12 @@
                     class="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-medium text-red-300"
                   >
                     Rupture
+                  </span>
+                } @else if (isLowStock(product)) {
+                  <span
+                    class="rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-medium text-amber-300"
+                  >
+                    Plus que {{ product.stock_quantity }}
                   </span>
                 } @else {
                   <span
@@ -207,179 +228,318 @@
                   </span>
                 }
               </span>
+            </span>
+          </button>
+        }
+      </div>
+
+      @if (hasMoreProducts()) {
+        <div class="mt-4 flex justify-center">
+          <button
+            type="button"
+            (click)="loadMoreProducts()"
+            [disabled]="productsLoading()"
+            class="rounded-lg border border-emerald-800/60 px-4 py-2 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-900/40 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Afficher plus de produits
+          </button>
+        </div>
+      }
+    }
+
+    <!-- Encart : dépenses de la session -->
+    @if (cashSession()) {
+      <section
+        class="rounded-xl border border-emerald-800/50 bg-[#153322] shadow-lg shadow-emerald-950/30"
+        aria-labelledby="pos-expenses-title"
+      >
+        <header
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-900/60 px-4 py-3"
+        >
+          <h2
+            id="pos-expenses-title"
+            class="text-sm font-semibold tracking-wide text-slate-200 uppercase"
+          >
+            Dépenses de la journée
+          </h2>
+
+          <span
+            class="rounded-full bg-amber-400/10 px-2.5 py-0.5 text-xs font-semibold text-amber-300"
+          >
+            −{{ expensesTotal() | number: '1.0-0' }} FCFA
+          </span>
+        </header>
+
+        @if (expensesLoading()) {
+          <div class="space-y-2 px-4 py-3" aria-hidden="true">
+            @for (placeholder of [1, 2]; track placeholder) {
+              <div class="h-4 animate-pulse rounded bg-emerald-800/40"></div>
+            }
+          </div>
+        } @else if (expensesError(); as error) {
+          <p class="px-4 py-3 text-sm text-red-300" role="alert">{{ error }}</p>
+        } @else if (expenseRows().length === 0) {
+          <p class="px-4 py-4 text-sm text-slate-400">
+            Aucune dépense enregistrée pour cette session.
+          </p>
+        } @else {
+          <ul class="max-h-44 divide-y divide-emerald-900/60 overflow-y-auto">
+            @for (expense of expenseRows(); track expense.id) {
+              <li class="flex items-center justify-between gap-3 px-4 py-2.5">
+                <div class="min-w-0">
+                  <p class="truncate text-sm text-slate-200">{{ expense.name }}</p>
+                  <p class="text-[11px] text-slate-400">
+                    {{ expense.date | date: 'dd/MM/yyyy' }}
+                  </p>
+                </div>
+
+                <span class="shrink-0 text-sm font-semibold text-amber-300">
+                  −{{ expense.amount | number: '1.0-0' }} FCFA
+                </span>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    }
+  </section>
+</div>
+
+<!-- Modale du panier : la caisse reste visible derriere -->
+@if (activeTab() === 'panier') {
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4"
+    (click)="closeCartTab()"
+  >
+    <div
+      class="fixed inset-0 bg-black/70 backdrop-blur-sm"
+      aria-hidden="true"
+    ></div>
+
+    <div
+      #cartDialog
+      tabindex="-1"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Panier"
+      (click)="$event.stopPropagation()"
+      (keydown)="onCartKeydown($event)"
+      (keydown.escape)="closeCartTab()"
+      class="relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-emerald-800/60 bg-[#153322] shadow-2xl shadow-emerald-950/60 outline-none"
+    >
+    <!-- En-tete -->
+    <header
+      class="flex items-start justify-between gap-4 border-b border-emerald-800/40 px-6 py-4"
+    >
+      <div>
+        <h2 id="pos-cart-title" class="text-lg font-semibold text-slate-100">Panier</h2>
+        <p class="mt-1 text-xs text-slate-400">
+          {{ cartCount() }} article(s) · {{ cart().length }} ligne(s)
+        </p>
+      </div>
+
+      <button
+        type="button"
+        (click)="closeCartTab()"
+        aria-label="Fermer le panier"
+        class="rounded-lg p-1.5 text-slate-400 transition hover:bg-emerald-900/50 hover:text-slate-100"
+      >
+        <svg
+          class="h-5 w-5"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          aria-hidden="true"
+        >
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </header>
+
+    <!-- Contenu qui defile -->
+    <div class="min-h-0 max-h-[60vh] flex-1 overflow-y-auto px-6 py-5">
+      <div class="mb-4 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          (click)="holdCart()"
+          [disabled]="cart().length === 0"
+          class="rounded-lg border border-emerald-800/60 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-emerald-500/60 hover:bg-emerald-900/40 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          En attente
+        </button>
+        <button
+          type="button"
+          (click)="clearCart()"
+          [disabled]="cart().length === 0"
+          class="rounded-lg border border-red-500/30 px-3 py-2 text-xs font-medium text-red-300 transition hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Vider le panier
+        </button>
+        <button
+          type="button"
+          (click)="retryStockRefresh()"
+          [disabled]="cart().length === 0 || stockRefreshing()"
+          class="rounded-lg border border-emerald-800/60 px-3 py-2 text-xs font-medium text-emerald-300 transition hover:border-emerald-500/60 hover:bg-emerald-900/40 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {{ stockRefreshing() ? 'Actualisation…' : 'Actualiser le stock' }}
+        </button>
+      </div>
+
+      @if (stockRefreshing()) {
+        <p role="status" class="mb-3 text-xs text-slate-400">Actualisation du stock en cours…</p>
+      }
+
+      @if (stockRefreshError(); as error) {
+        <div
+          role="alert"
+          class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+        >
+          <span>{{ error }}</span>
+          <button
+            type="button"
+            (click)="retryStockRefresh()"
+            [disabled]="stockRefreshing()"
+            class="rounded border border-amber-400/50 px-2 py-1 font-semibold text-amber-200 transition hover:bg-amber-400/15 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Réessayer
+          </button>
+        </div>
+      }
+
+      <!-- Paniers mis de cote -->
+      @if (heldCarts().length > 0) {
+        <div class="flex flex-wrap items-center gap-2 pt-4">
+          <span class="text-xs text-slate-400">En attente :</span>
+          @for (held of heldCarts(); track $index; let i = $index) {
+            <button
+              type="button"
+              (click)="resumeCart(i)"
+              class="rounded-full border border-emerald-700/60 bg-emerald-950/50 px-3 py-1 text-xs font-medium text-emerald-300 transition hover:border-emerald-500"
+            >
+              Panier {{ i + 1 }} · {{ heldCount(held) }} art.
             </button>
           }
         </div>
       }
 
-      <!-- Encart : dépenses de la session -->
-      @if (cashSession()) {
-        <section
-          class="rounded-xl border border-emerald-800/50 bg-[#153322] shadow-lg shadow-emerald-950/30"
-          aria-labelledby="pos-expenses-title"
+      @if (cart().length === 0) {
+        <div
+          class="mt-4 flex flex-col items-center gap-2 rounded-xl border border-dashed border-emerald-700/60 px-4 py-10 text-center"
         >
-          <header
-            class="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-900/60 px-4 py-3"
+          <svg
+            class="h-10 w-10 text-emerald-500"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.4"
+            aria-hidden="true"
           >
-            <h2
-              id="pos-expenses-title"
-              class="text-sm font-semibold tracking-wide text-slate-200 uppercase"
-            >
-              Dépenses de la journée
-            </h2>
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 0 0-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 0 0-16.536-1.84M7.5 14.25 5.106 5.272M6 20.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm12.75 0a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z"
+            />
+          </svg>
+          <p class="text-sm font-semibold text-slate-100">Panier vide</p>
+          <span class="text-sm text-slate-300">Cliquez sur un produit pour l’ajouter.</span>
+        </div>
+      } @else {
+        <ul class="divide-y divide-emerald-900/60">
+          @for (line of cart(); track line.product.id) {
+            <li class="flex gap-3 py-3">
+              <div
+                class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 p-1"
+              >
+                @if (line.product.image_url && !hasFailedImage(line.product.image_url)) {
+                  <img
+                    [src]="line.product.image_url"
+                    [alt]="line.product.name"
+                    loading="lazy"
+                    decoding="async"
+                    (error)="markImageFailed(line.product.image_url)"
+                    class="product-image h-full w-full"
+                  />
+                } @else {
+                  <span class="text-lg font-bold text-emerald-900/40" aria-hidden="true" title="Photo indisponible">
+                    {{ line.product.name.charAt(0) }}
+                  </span>
+                }
+              </div>
 
-            <span
-              class="rounded-full bg-amber-400/10 px-2.5 py-0.5 text-xs font-semibold text-amber-300"
-            >
-              −{{ expensesTotal() | number: '1.2-2' }} FCFA
-            </span>
-          </header>
-
-          @if (expensesLoading()) {
-            <div class="space-y-2 px-4 py-3" aria-hidden="true">
-              @for (placeholder of [1, 2]; track placeholder) {
-                <div class="h-4 animate-pulse rounded bg-emerald-800/40"></div>
-              }
-            </div>
-          } @else if (expensesError(); as error) {
-            <p class="px-4 py-3 text-sm text-red-300" role="alert">{{ error }}</p>
-          } @else if (expenseRows().length === 0) {
-            <p class="px-4 py-4 text-sm text-slate-500">
-              Aucune dépense enregistrée pour cette session.
-            </p>
-          } @else {
-            <ul class="max-h-44 divide-y divide-emerald-900/60 overflow-y-auto">
-              @for (expense of expenseRows(); track expense.id) {
-                <li class="flex items-center justify-between gap-3 px-4 py-2.5">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0">
-                    <p class="truncate text-sm text-slate-200">{{ expense.name }}</p>
-                    <p class="text-[11px] text-slate-500">
-                      {{ expense.date | date: 'dd/MM/yyyy' }}
+                    <p class="truncate text-sm font-semibold text-slate-100">
+                      {{ line.product.name }}
+                    </p>
+                    <p class="text-xs text-slate-400">
+                      {{ line.product.sku }} · {{ line.unitPrice | number: '1.0-0' }} FCFA
                     </p>
                   </div>
 
-                  <span class="shrink-0 text-sm font-semibold text-amber-300">
-                    −{{ expense.amount | number: '1.2-2' }} FCFA
-                  </span>
-                </li>
-              }
-            </ul>
-          }
-        </section>
-      }
-    </section>
+                  <button
+                    type="button"
+                    (click)="removeFromCart(line)"
+                    [attr.aria-label]="'Retirer ' + line.product.name + ' du panier'"
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-red-500/10 hover:text-red-300"
+                  >
+                    ×
+                  </button>
+                </div>
 
-    } @else {
-    <!-- Panier -->
-    <aside class="pos-cart-workspace">
-      <header class="pos-cart-header">
-        <div>
-          <p class="pos-cart-kicker">Panier</p>
-          <h2 class="pos-cart-title">Panier</h2>
-          <p class="pos-cart-subtitle">{{ cartCount() }} article(s) · {{ cart().length }} ligne(s)</p>
-        </div>
-
-        @if (cart().length > 0) {
-          <button type="button" (click)="clearCart()" class="pos-link-danger">
-            Vider le panier
-          </button>
-        }
-      </header>
-
-      @if (cart().length === 0) {
-        <div class="pos-empty-cart">
-          <svg class="h-10 w-10 text-emerald-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 0 0-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 0 0-16.536-1.84M7.5 14.25 5.106 5.272M6 20.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm12.75 0a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z" />
-          </svg>
-          <p>Panier vide</p>
-          <span>Cliquez sur un produit pour l’ajouter.</span>
-        </div>
-      } @else {
-        <div class="pos-cart-layout">
-          <div class="pos-cart-table-wrap">
-          <table class="pos-cart-table">
-            <thead>
-              <tr>
-                <th>Produit</th>
-                <th>Photo</th>
-                <th>Référence</th>
-                <th>Prix unitaire</th>
-                <th>Quantité</th>
-                <th>Sous-total</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (line of cart(); track line.product.id) {
-                <tr>
-                  <td class="pos-cart-product-cell">
-                    <span class="pos-cart-product-name">{{ line.product.name }}</span>
-                  </td>
-                  <td>
-                    @if (line.product.image_url) {
-                      <img [src]="line.product.image_url" [alt]="line.product.name" class="h-10 w-10 rounded-lg object-cover" />
-                    } @else {
-                      <div class="pos-product-photo" aria-hidden="true">
-                        {{ line.product.name.charAt(0) }}
-                      </div>
-                    }
-                  </td>
-                  <td>{{ line.product.sku }}</td>
-                  <td>{{ line.unitPrice | number: '1.2-2' }} FCFA</td>
-                  <td>
-                    <div class="pos-qty-control">
-                      <button type="button" (click)="decrement(line)" class="pos-qty-button" [attr.aria-label]="'Retirer une unité de ' + line.product.name">
-                        −
-                      </button>
-                      <span class="pos-qty-value">{{ line.quantity }}</span>
-                      <button type="button" (click)="increment(line)" class="pos-qty-button" [attr.aria-label]="'Ajouter une unité de ' + line.product.name">
-                        +
-                      </button>
-                    </div>
-                  </td>
-                  <td class="pos-cart-subtotal">
-                    {{ line.unitPrice * line.quantity | number: '1.2-2' }} FCFA
-                  </td>
-                  <td>
+                <div class="mt-2 flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5">
                     <button
                       type="button"
-                      (click)="removeFromCart(line)"
-                      class="pos-icon-button pos-icon-button--danger"
-                      [attr.aria-label]="'Retirer ' + line.product.name + ' du panier'"
+                      (click)="decrement(line)"
+                      [attr.aria-label]="'Retirer une unité de ' + line.product.name"
+                      class="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-800/60 text-slate-200 transition hover:border-emerald-500/60 hover:bg-emerald-900/40"
                     >
-                      ×
+                      −
                     </button>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      </div>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      inputmode="numeric"
+                      [value]="line.quantity"
+                      (change)="onQuantityChange(line, $event)"
+                      (keydown.enter)="$any($event.target).blur()"
+                      [attr.aria-label]="'Quantité de ' + line.product.name"
+                      class="h-9 w-16 rounded-lg border border-emerald-800/50 bg-emerald-950/50 text-center text-sm font-semibold text-slate-100 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      (click)="increment(line)"
+                      [attr.aria-label]="'Ajouter une unité de ' + line.product.name"
+                      class="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-800/60 text-slate-200 transition hover:border-emerald-500/60 hover:bg-emerald-900/40"
+                    >
+                      +
+                    </button>
+                  </div>
+
+                  <span class="text-sm font-bold text-emerald-300">
+                    {{ lineTotal(line) | number: '1.0-0' }} FCFA
+                  </span>
+                </div>
+              </div>
+            </li>
+          }
+        </ul>
       }
 
-      <div class="pos-cart-summary">
-        <div class="pos-summary-row">
-          <span>Nombre d’articles</span>
-          <strong>{{ cartCount() }}</strong>
-        </div>
-        <div class="pos-summary-row">
-          <span>Sous-total</span>
-          <strong>{{ cartTotal() | number: '1.2-2' }} FCFA</strong>
-        </div>
-        <div class="pos-summary-row">
-          <span>Remise</span>
-          <strong>0,00 FCFA</strong>
-        </div>
-        <div class="pos-summary-row pos-summary-row--total" aria-live="polite">
-          <span>Total TTC</span>
-          <strong>{{ cartTotal() | number: '1.2-2' }} FCFA</strong>
-        </div>
-      </div>
-
-      <section class="pos-section">
-        <label for="pos-customer" class="pos-field-label">Client (optionnel)</label>
-        <select id="pos-customer" [value]="selectedCustomerId() ?? ''" (change)="onSelectCustomer($event)" class="pos-select">
+      <!-- Client -->
+      <section class="mt-4 space-y-2">
+        <label for="pos-customer" class="block text-sm font-medium text-slate-300">
+          Client (optionnel)
+        </label>
+        <select
+          id="pos-customer"
+          [value]="selectedCustomerId() ?? ''"
+          (change)="onSelectCustomer($event)"
+          class="w-full rounded-lg border border-emerald-800/50 bg-emerald-950/50 px-3 py-2.5 text-sm text-slate-100 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+        >
           <option value="">Aucun client (vente comptant)</option>
           @for (customer of customers.value()?.data ?? []; track customer.id) {
             <option [value]="customer.id">{{ customer.name }}</option>
@@ -387,94 +547,212 @@
         </select>
 
         @if (selectedCustomer(); as customer) {
-          <p class="pos-field-help">Dette en cours : {{ customer.outstanding_balance | number: '1.2-2' }} FCFA</p>
+          <p class="text-xs text-amber-300">
+            Dette en cours : {{ customer.outstanding_balance | number: '1.0-0' }} FCFA
+          </p>
         }
 
         @if (!newCustomerMode()) {
-          <button type="button" (click)="startNewCustomer()" class="pos-secondary-button">+ Nouveau client</button>
+          <button
+            type="button"
+            (click)="startNewCustomer()"
+            class="w-full rounded-lg border border-emerald-600/60 px-3 py-2.5 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-900/40"
+          >
+            + Nouveau client
+          </button>
         } @else {
-          <div class="pos-new-customer">
-            <label class="pos-field-label" for="pos-new-customer-name">Nom du client</label>
-            <input id="pos-new-customer-name" type="text" maxlength="255" [value]="newCustomerName()" (input)="newCustomerName.set(($any($event.target)).value)" placeholder="Nom du nouveau client" class="pos-input" />
+          <div class="space-y-2 rounded-xl border border-emerald-800/50 bg-emerald-950/40 p-3">
+            <label
+              class="block text-xs font-medium text-slate-300"
+              for="pos-new-customer-name"
+            >
+              Nom du client
+            </label>
+            <input
+              id="pos-new-customer-name"
+              type="text"
+              maxlength="255"
+              [value]="newCustomerName()"
+              (input)="newCustomerName.set($any($event.target).value)"
+              placeholder="Nom du nouveau client"
+              class="w-full rounded-lg border border-emerald-800/50 bg-emerald-950/50 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+            />
 
-            <label class="pos-field-label" for="pos-new-customer-phone">Téléphone (facultatif)</label>
-            <input id="pos-new-customer-phone" type="tel" maxlength="255" [value]="newCustomerPhone()" (input)="newCustomerPhone.set(($any($event.target)).value)" placeholder="Numéro de téléphone" class="pos-input" />
+            <label
+              class="block text-xs font-medium text-slate-300"
+              for="pos-new-customer-phone"
+            >
+              Téléphone (facultatif)
+            </label>
+            <input
+              id="pos-new-customer-phone"
+              type="tel"
+              maxlength="255"
+              [value]="newCustomerPhone()"
+              (input)="newCustomerPhone.set($any($event.target).value)"
+              placeholder="Numéro de téléphone"
+              class="w-full rounded-lg border border-emerald-800/50 bg-emerald-950/50 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+            />
 
             @if (newCustomerError(); as error) {
-              <p class="pos-field-warning">{{ error }}</p>
+              <p class="text-xs text-amber-300">{{ error }}</p>
             }
 
-            <div class="pos-new-customer-actions">
-              <button type="button" (click)="cancelNewCustomer()" [disabled]="newCustomerSubmitting()" class="pos-secondary-button">Annuler</button>
-              <button type="button" (click)="saveNewCustomer()" [disabled]="newCustomerSubmitting()" class="pos-primary-button">{{ newCustomerSubmitting() ? 'Enregistrement…' : 'Enregistrer' }}</button>
+            <div class="flex gap-2">
+              <button
+                type="button"
+                (click)="cancelNewCustomer()"
+                [disabled]="newCustomerSubmitting()"
+                class="flex-1 rounded-lg border border-emerald-800/60 px-3 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-emerald-900/40 disabled:opacity-60"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                (click)="saveNewCustomer()"
+                [disabled]="newCustomerSubmitting()"
+                class="flex-1 rounded-lg bg-emerald-500 px-3 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-400 disabled:opacity-60"
+              >
+                {{ newCustomerSubmitting() ? 'Enregistrement…' : 'Enregistrer' }}
+              </button>
             </div>
           </div>
         }
       </section>
 
-      <section class="pos-section">
-        <span class="pos-field-label">Mode de paiement</span>
-        <div class="pos-payment-grid">
+      <!-- Mode de paiement -->
+      <section class="mt-4 space-y-2">
+        <span class="block text-sm font-medium text-slate-300">Mode de paiement</span>
+        <div class="grid grid-cols-2 gap-2">
           @for (option of paymentOptions; track option.method) {
             <button
               type="button"
               (click)="onSelectPaymentMethod(option.method)"
-              [class]="paymentMethod() === option.method ? 'pos-payment-card pos-payment-card--active' : 'pos-payment-card'"
+              [attr.aria-pressed]="paymentMethod() === option.method"
+              [class]="
+                paymentMethod() === option.method
+                  ? 'flex flex-col items-start rounded-xl border border-emerald-400 bg-emerald-500/15 px-3 py-2.5 text-left transition'
+                  : 'flex flex-col items-start rounded-xl border border-emerald-800/60 bg-emerald-950/40 px-3 py-2.5 text-left transition hover:border-emerald-500/60'
+              "
             >
-              <span class="pos-payment-card__title">{{ option.label }}</span>
-              <span class="pos-payment-card__state">{{ paymentMethod() === option.method ? 'Sélectionné' : 'Choisir' }}</span>
+              <span class="text-sm font-semibold text-slate-100">{{ option.label }}</span>
+              <span
+                class="text-[11px]"
+                [class]="paymentMethod() === option.method ? 'text-emerald-300' : 'text-slate-400'"
+              >
+                {{ paymentMethod() === option.method ? 'Sélectionné' : 'Choisir' }}
+              </span>
             </button>
           }
         </div>
       </section>
 
       @if (paymentMethod() !== 'credit') {
-        <section class="pos-section pos-section--muted">
-          <label for="pos-received" class="pos-field-label">Montant reçu</label>
-          <div class="pos-input-wrap">
-            <input id="pos-received" type="number" min="0" step="any" inputmode="decimal" [value]="receivedAmount()" (input)="onReceivedAmount($event)" class="pos-input" />
-            <span class="pos-input-suffix">FCFA</span>
+        <section class="mt-4 space-y-2 rounded-xl border border-emerald-800/50 bg-emerald-950/40 p-3">
+          <label for="pos-received" class="block text-sm font-medium text-slate-300">
+            Montant reçu
+          </label>
+          <div class="relative">
+            <input
+              id="pos-received"
+              type="number"
+              min="0"
+              step="any"
+              inputmode="decimal"
+              [value]="receivedAmount()"
+              (input)="onReceivedAmount($event)"
+              class="w-full rounded-lg border border-emerald-800/50 bg-emerald-950/50 py-2.5 pr-16 pl-3 text-base font-semibold text-slate-100 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+            />
+            <span
+              class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-slate-400"
+            >
+              FCFA
+            </span>
           </div>
 
           @if (changeDue() > 0) {
-            <p class="pos-field-success">Monnaie à rendre : {{ changeDue() | number: '1.2-2' }} FCFA</p>
+            <p class="text-sm font-semibold text-emerald-300">
+              Monnaie à rendre : {{ changeDue() | number: '1.0-0' }} FCFA
+            </p>
           }
 
           @if (dueAmount() > 0) {
-            <p class="pos-field-warning">Reste dû : {{ dueAmount() | number: '1.2-2' }} FCFA</p>
+            <p class="text-sm text-amber-300">
+              Reste dû : {{ dueAmount() | number: '1.0-0' }} FCFA
+            </p>
           }
 
           @if (requiresPaymentReference()) {
-            <div class="pos-subsection">
-              <label for="pos-payment-reference" class="pos-field-label">
-                Référence de transaction <span class="pos-required">*</span>
+            <div class="space-y-1.5 pt-1">
+              <label for="pos-payment-reference" class="block text-sm font-medium text-slate-300">
+                Référence de transaction <span class="text-red-300">*</span>
               </label>
-              <input id="pos-payment-reference" type="text" maxlength="255" [value]="paymentReference()" (input)="onPaymentReference($event)" placeholder="Référence Wave ou Orange Money" class="pos-input" />
-              <p class="pos-field-warning">Le paiement sera enregistré comme « En attente de vérification ».</p>
+              <input
+                id="pos-payment-reference"
+                type="text"
+                maxlength="255"
+                [value]="paymentReference()"
+                (input)="onPaymentReference($event)"
+                placeholder="Référence Wave ou Orange Money"
+                class="w-full rounded-lg border border-emerald-800/50 bg-emerald-950/50 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+              />
+              <p class="text-xs text-amber-300">
+                Le paiement sera enregistré comme « En attente de vérification ».
+              </p>
             </div>
           }
         </section>
       } @else {
-        <section class="pos-section pos-section--muted">
-          <p class="pos-field-warning">La totalité de la vente sera reportée sur la dette du client.</p>
+        <section class="mt-4 rounded-xl border border-emerald-800/50 bg-emerald-950/40 p-3">
+          <p class="text-sm text-amber-300">
+            La totalité de la vente sera reportée sur la dette du client.
+          </p>
         </section>
       }
+    </div>
+
+    <!-- Pied fixe : total et validation, toujours visibles -->
+    <footer class="border-t border-emerald-800/40 bg-emerald-950/20 px-6 py-4">
+      <div class="mb-3 space-y-1">
+        <div class="flex items-center justify-between text-sm text-slate-300">
+          <span>Sous-total</span>
+          <span>{{ cartTotal() | number: '1.0-0' }} FCFA</span>
+        </div>
+        <div class="flex items-baseline justify-between" aria-live="polite">
+          <span class="text-sm font-semibold text-emerald-300">Total TTC</span>
+          <strong class="text-2xl font-bold text-slate-50">
+            {{ cartTotal() | number: '1.0-0' }} FCFA
+          </strong>
+        </div>
+      </div>
 
       @if (saleError(); as error) {
-        <p class="pos-alert pos-alert--error" role="alert">{{ error }}</p>
+        <p
+          class="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300"
+          role="alert"
+        >
+          {{ error }}
+        </p>
       }
 
-      <div class="pos-cart-actions">
-        <button type="button" (click)="selectTab('caisse')" class="pos-secondary-button">Retour</button>
-        <button type="button" (click)="onValidateSale()" [disabled]="submitting() || cart().length === 0" class="pos-primary-button">
-          {{ submitting() ? 'Enregistrement…' : 'Valider la vente' }}
-        </button>
-      </div>
-    </aside>
-    }
-
+      <button
+        type="button"
+        (click)="onValidateSale()"
+        [disabled]="submitting() || verifyingPrices() || priceReview() !== null || cart().length === 0"
+        class="w-full rounded-xl bg-emerald-500 py-3.5 text-base font-bold text-white shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-400 focus:ring-2 focus:ring-emerald-300 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {{
+          submitting()
+            ? 'Enregistrement…'
+            : verifyingPrices()
+              ? 'Vérification des prix…'
+              : 'Valider la vente'
+        }}
+      </button>
+      </footer>
+    </div>
   </div>
-</div>
+}
 
 <!-- Modale bloquante : ouverture de la caisse -->
 @if (needsOpening()) {
@@ -588,25 +866,25 @@
           <div class="flex items-center justify-between">
             <dt class="text-slate-400">Encaissements en espèces de la session</dt>
             <dd class="font-semibold text-slate-100">
-              {{ cashSession()?.cash_received | number: '1.2-2' }} FCFA
+              {{ cashSession()?.cash_received | number: '1.0-0' }} FCFA
             </dd>
           </div>
           <div class="flex items-center justify-between">
             <dt class="text-slate-400">Dépenses</dt>
             <dd class="text-slate-300">
-              −{{ cashSession()?.expenses_total | number: '1.2-2' }} FCFA
+              −{{ cashSession()?.expenses_total | number: '1.0-0' }} FCFA
             </dd>
           </div>
           <div class="flex items-center justify-between">
             <dt class="text-slate-400">Remboursements</dt>
             <dd class="text-slate-300">
-              −{{ cashSession()?.refunds_total | number: '1.2-2' }} FCFA
+              −{{ cashSession()?.refunds_total | number: '1.0-0' }} FCFA
             </dd>
           </div>
           <div class="flex items-center justify-between border-t border-emerald-900/60 pt-2">
             <dt class="text-slate-400">Solde théorique</dt>
             <dd class="font-semibold text-emerald-300">
-              {{ cashSession()?.expected_cash | number: '1.2-2' }} FCFA
+              {{ cashSession()?.expected_cash | number: '1.0-0' }} FCFA
             </dd>
           </div>
         </dl>
@@ -763,6 +1041,82 @@
   </div>
 }
 
+@if (priceReview(); as review) {
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+    (click)="onCancelPriceReview()"
+  >
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pos-price-review-title"
+      class="w-full max-w-lg rounded-2xl border border-amber-500/40 bg-[#10261c] p-6 shadow-2xl shadow-black/60"
+      (click)="$event.stopPropagation()"
+    >
+      <h2 id="pos-price-review-title" class="text-lg font-semibold text-amber-200">
+        Le prix a changé
+      </h2>
+      <p class="mt-2 text-sm text-slate-300">
+        Le prix de certains produits a été modifié depuis leur ajout au panier. Vérifiez le nouveau
+        montant avant de continuer.
+      </p>
+
+      <div class="mt-4 space-y-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-4 text-sm">
+        @for (change of review.changes; track change.productId) {
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-slate-200">{{ change.name }} × {{ change.quantity }}</span>
+            <span class="text-right text-amber-200">
+              {{ change.oldUnitPrice | number: '1.0-0' }} → {{ change.newUnitPrice | number: '1.0-0' }} FCFA
+            </span>
+          </div>
+        }
+      </div>
+
+      <dl class="mt-4 space-y-2 text-sm">
+        <div class="flex items-center justify-between">
+          <dt class="text-slate-400">Total affiché</dt>
+          <dd class="text-slate-300">{{ review.oldTotal | number: '1.0-0' }} FCFA</dd>
+        </div>
+        <div class="flex items-center justify-between border-t border-amber-500/25 pt-2">
+          <dt class="font-semibold text-amber-200">Nouveau total</dt>
+          <dd class="text-lg font-bold text-amber-200">{{ review.newTotal | number: '1.0-0' }} FCFA</dd>
+        </div>
+      </dl>
+
+      <p class="mt-3 text-xs text-slate-400">
+        Le montant final reste calculé par le backend à partir du prix courant du catalogue.
+      </p>
+
+      @if (verifyingPrices()) {
+        <p class="mt-3 text-sm text-amber-200" role="status">Vérification des prix en cours…</p>
+      } @else if (saleRequestSent() || submitting()) {
+        <p class="mt-3 text-sm text-emerald-200" role="status">
+          Vente en cours d’enregistrement…
+        </p>
+      }
+
+      <div class="mt-5 flex flex-col gap-2">
+        <button
+          type="button"
+          (click)="onConfirmPriceReview()"
+          [disabled]="verifyingPrices() || saleRequestSent() || submitting()"
+          class="w-full rounded-lg bg-amber-400 py-3 text-sm font-bold text-amber-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {{ verifyingPrices() ? 'Vérification…' : 'Confirmer le nouveau montant' }}
+        </button>
+        <button
+          type="button"
+          (click)="onCancelPriceReview()"
+          [disabled]="saleRequestSent() || submitting()"
+          class="w-full rounded-lg border border-emerald-800/60 px-3.5 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-emerald-900/40 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {{ verifyingPrices() ? 'Annuler la vérification' : 'Annuler la vente' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
 <!-- Modale : vente enregistree -->
 @if (completedSale(); as completed) {
   <div
@@ -806,20 +1160,20 @@
         <div class="flex items-center justify-between">
           <dt class="text-slate-400">Montant total</dt>
           <dd class="font-semibold text-slate-100">
-            {{ completed.sale.total_amount | number: '1.2-2' }} FCFA
+            {{ completed.sale.total_amount | number: '1.0-0' }} FCFA
           </dd>
         </div>
         <div class="flex items-center justify-between">
           <dt class="text-slate-400">Montant payé</dt>
           <dd class="font-medium text-emerald-300">
-            {{ completed.sale.paid_amount | number: '1.2-2' }} FCFA
+            {{ completed.sale.paid_amount | number: '1.0-0' }} FCFA
           </dd>
         </div>
         @if (completed.change > 0) {
           <div class="flex items-center justify-between border-t border-emerald-900/60 pt-2">
             <dt class="text-slate-400">Monnaie à rendre</dt>
             <dd class="font-semibold text-emerald-300">
-              {{ completed.change | number: '1.2-2' }} FCFA
+              {{ completed.change | number: '1.0-0' }} FCFA
             </dd>
           </div>
         }
@@ -829,7 +1183,7 @@
         <div class="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
           <p class="font-semibold">Paiement en attente de vérification</p>
           <p class="mt-1">
-            {{ completed.sale.pending_amount | number: '1.2-2' }} FCFA doivent être confirmés par un
+            {{ completed.sale.pending_amount | number: '1.0-0' }} FCFA doivent être confirmés par un
             administrateur ou un gérant avant d’être comptés comme payés.
           </p>
         </div>
@@ -888,37 +1242,37 @@
         <div class="flex items-center justify-between">
           <dt class="text-slate-400">Fond de caisse</dt>
           <dd class="font-medium text-slate-100">
-            {{ session.opening_balance | number: '1.2-2' }} FCFA
+            {{ session.opening_balance | number: '1.0-0' }} FCFA
           </dd>
         </div>
         <div class="flex items-center justify-between">
           <dt class="text-slate-400">Encaissements en espèces</dt>
           <dd class="font-medium text-slate-100">
-            {{ session.cash_received | number: '1.2-2' }} FCFA
+            {{ session.cash_received | number: '1.0-0' }} FCFA
           </dd>
         </div>
         <div class="flex items-center justify-between">
           <dt class="text-slate-400">Dépenses</dt>
           <dd class="font-medium text-slate-100">
-            −{{ session.expenses_total | number: '1.2-2' }} FCFA
+            −{{ session.expenses_total | number: '1.0-0' }} FCFA
           </dd>
         </div>
         <div class="flex items-center justify-between border-t border-emerald-900/60 pt-2">
           <dt class="text-slate-400">Solde théorique</dt>
           <dd class="font-semibold text-slate-100">
-            {{ session.expected_cash | number: '1.2-2' }} FCFA
+            {{ session.expected_cash | number: '1.0-0' }} FCFA
           </dd>
         </div>
         <div class="flex items-center justify-between">
           <dt class="text-slate-400">Montant compté</dt>
           <dd class="font-medium text-slate-100">
-            {{ session.closing_balance | number: '1.2-2' }} FCFA
+            {{ session.closing_balance | number: '1.0-0' }} FCFA
           </dd>
         </div>
         <div class="flex items-center justify-between border-t border-emerald-900/60 pt-2">
           <dt class="text-slate-400">Écart</dt>
           <dd class="font-bold" [class]="isSurplus(session) ? 'text-emerald-300' : 'text-red-300'">
-            {{ session.difference | number: '1.2-2' }} FCFA
+            {{ session.difference | number: '1.0-0' }} FCFA
           </dd>
         </div>
       </dl>

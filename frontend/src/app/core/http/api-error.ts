@@ -10,6 +10,29 @@ import { ApiErrorBody } from './api-error.model';
  * - 0 (reseau indisponible / CORS bloque) : message explicite.
  * - autres : message du serveur, sinon message de repli.
  */
+export function extractApiErrorCode(error: unknown): string | undefined {
+  if (!(error instanceof HttpErrorResponse)) {
+    return undefined;
+  }
+
+  const body = error.error as ApiErrorBody | null;
+
+  return body?.code;
+}
+
+export function extractApiFieldMessages(error: unknown, field: string): string[] {
+  if (!(error instanceof HttpErrorResponse)) {
+    return [];
+  }
+
+  const body = error.error as ApiErrorBody | null;
+  const messages = body?.errors?.[field];
+
+  return Array.isArray(messages)
+    ? messages.filter((message): message is string => typeof message === 'string')
+    : [];
+}
+
 export function extractErrorMessage(
   error: unknown,
   fallback = 'Une erreur inattendue est survenue.',

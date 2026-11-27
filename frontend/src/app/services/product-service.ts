@@ -31,6 +31,7 @@ export class ProductService {
     formData.append('sale_price', String(draft.sale_price));
     formData.append('stock_quantity', String(draft.stock_quantity));
     formData.append('min_stock_alert', String(draft.min_stock_alert));
+    formData.append('is_active', (draft.is_active ?? true) ? '1' : '0');
     if (draft.image) {
       formData.append('image', draft.image);
     }
@@ -40,7 +41,16 @@ export class ProductService {
       .pipe(map((response) => response.data));
   }
 
-  updateProduct(id: number, draft: ProductDraft & { remove_image?: boolean }): Observable<Product> {
+  getProduct(id: number): Observable<Product> {
+    return this.http
+      .get<ProductResponse>(`${this.productsUrl}/${id}`)
+      .pipe(map((response) => response.data));
+  }
+
+  updateProduct(
+    id: number,
+    draft: Partial<ProductDraft> & { remove_image?: boolean },
+  ): Observable<Product> {
     const formData = new FormData();
     Object.entries(draft).forEach(([key, value]) => {
       if (value === undefined || value === null) {
@@ -50,8 +60,8 @@ export class ProductService {
         formData.append('image', value);
         return;
       }
-      if (key === 'remove_image') {
-        formData.append('remove_image', value ? '1' : '0');
+      if (typeof value === 'boolean') {
+        formData.append(key, value ? '1' : '0');
         return;
       }
       formData.append(key, String(value));
@@ -60,6 +70,10 @@ export class ProductService {
     return this.http
       .put<ProductResponse>(`${this.productsUrl}/${id}`, formData)
       .pipe(map((response) => response.data));
+  }
+
+  deleteProduct(id: number): Observable<{ message: string }> {
+    return this.http.delete<{ message: string }>(`${this.productsUrl}/${id}`);
   }
 
   listRequest(query: ProductQuery = {}): HttpResourceRequest {

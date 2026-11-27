@@ -600,6 +600,25 @@ class SaleApiTest extends TestCase
         $user = $this->authenticate('Employé');
         $this->openCashSession($user);
 
+        $product = $this->product(['sale_price' => 1250]);
+
+        $this->postJson('/api/sales', [
+            'items' => [
+                ['product_id' => $product->id, 'quantity' => 2],
+            ],
+            'payment' => ['method' => 'cash', 'amount' => 2500],
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.items.0.unit_price', '1250.00')
+            ->assertJsonPath('data.items.0.subtotal', '2500.00')
+            ->assertJsonPath('data.total_amount', '2500.00');
+    }
+
+    public function test_a_decimal_catalogue_price_cannot_be_sold(): void
+    {
+        $user = $this->authenticate('Employé');
+        $this->openCashSession($user);
+
         $product = $this->product(['sale_price' => 1250.50]);
 
         $this->postJson('/api/sales', [
@@ -608,13 +627,13 @@ class SaleApiTest extends TestCase
             ],
             'payment' => ['method' => 'cash', 'amount' => 2501],
         ])
-            ->assertCreated()
-            ->assertJsonPath('data.items.0.unit_price', '1250.50')
-            ->assertJsonPath('data.items.0.subtotal', '2501.00')
-            ->assertJsonPath('data.total_amount', '2501.00');
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['items.0.unit_price']);
+
+        $this->assertDatabaseCount('sales', 0);
     }
 
-    public function test_a_manager_can_apply_a_custom_unit_price(): void
+    public function test_a_manager_cannot_apply_a_decimal_unit_price(): void
     {
         $user = $this->authenticate();
         $this->openCashSession($user);
@@ -623,13 +642,63 @@ class SaleApiTest extends TestCase
 
         $this->postJson('/api/sales', [
             'items' => [
-                ['product_id' => $product->id, 'quantity' => 2, 'unit_price' => 900],
+                ['product_id' => $product->id, 'quantity' => 2, 'unit_price' => 900.50],
             ],
-            'payment' => ['method' => 'cash', 'amount' => 1800],
+            'payment' => ['method' => 'cash', 'amount' => 1801],
         ])
-            ->assertCreated()
-            ->assertJsonPath('data.items.0.unit_price', '900.00')
-            ->assertJsonPath('data.total_amount', '1800.00');
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['items.0.unit_price']);
+
+        $this->assertDatabaseCount('sales', 0);
+    }
+
+    public function test_a_manager_can_apply_an_integer_unit_price(): void
+    {
+        $user = $this->authenticate();
+        $this->openCashSession($user);
+
+        foreach ([1250, 1251] as $price) {
+            $product = $this->product(['sale_price' => 1000]);
+
+            $this->postJson('/api/sales', [
+                'items' => [
+                    ['product_id' => $product->id, 'quantity' => 1, 'unit_price' => $price],
+                ],
+                'payment' => ['method' => 'cash', 'amount' => $price],
+            ])
+                ->assertCreated()
+                ->assertJsonPath('data.items.0.unit_price', $price.'.00')
+                ->assertJsonPath('data.total_amount', $price.'.00');
+
+            $this->assertDatabaseHas('sale_items', [
+                'product_id' => $product->id,
+                'unit_price' => $price,
+                'subtotal' => $price,
+            ]);
+        }
+
+        $this->assertDatabaseCount('sales', 2);
+    }
+
+    public function test_a_manager_cannot_apply_a_malformed_unit_price(): void
+    {
+        $user = $this->authenticate();
+        $this->openCashSession($user);
+
+        foreach (['+1250', '-100', '1250.50', '1250,50', '1e3'] as $price) {
+            $product = $this->product(['sale_price' => 1000]);
+
+            $this->postJson('/api/sales', [
+                'items' => [
+                    ['product_id' => $product->id, 'quantity' => 1, 'unit_price' => $price],
+                ],
+                'payment' => ['method' => 'cash', 'amount' => 0],
+            ])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['items.0.unit_price']);
+        }
+
+        $this->assertDatabaseCount('sales', 0);
     }
 
     public function test_an_employee_cannot_impose_a_unit_price(): void

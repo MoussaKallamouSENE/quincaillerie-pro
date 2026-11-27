@@ -6,3 +6,11 @@
   --color-shell: #0a1912;
   --color-shell-panel: #10261c;
 }
+.product-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain !important;
+  object-position: center center !important;
+  image-orientation: from-image;
+}

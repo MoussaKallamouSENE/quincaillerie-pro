@@ -27,7 +27,7 @@ class ProductFactory extends Factory
             'category_id' => Category::factory(),
             'unit_id' => Unit::factory(),
             'purchase_price' => $purchasePrice,
-            'sale_price' => round($purchasePrice * 1.35, 2),
+            'sale_price' => round($purchasePrice * 1.35),
             'stock_quantity' => fake()->numberBetween(0, 200),
             'min_stock_alert' => fake()->numberBetween(1, 20),
             'is_active' => true,

@@ -969,7 +969,7 @@ class SaleService
      * s'applique a la meme instance.
      *
      * @param  array<int, array<string, mixed>>  $items
-     * @return array<int, array{product: Product, quantity: int, unit_price: float, subtotal: float}>
+     * @return array<int, array{product: Product, quantity: int, unit_price: int, subtotal: float}>
      *
      * @throws ValidationException
      * @throws InsufficientStockException
@@ -1029,16 +1029,14 @@ class SaleService
             $reserved[$productId] = $alreadyReserved + $quantity;
 
             // Le prix de vente du catalogue est utilise par defaut ; un prix
-            // different ne peut etre impose que par un role autorise.
-            $unitPrice = isset($item['unit_price']) && $item['unit_price'] !== null
-                ? round((float) $item['unit_price'], 2)
-                : (float) $product->sale_price;
-
-            if ($unitPrice <= 0) {
-                throw ValidationException::withMessages([
-                    "items.{$index}.unit_price" => 'Le prix unitaire doit être supérieur à zéro.',
-                ]);
-            }
+            // different ne peut etre impose que par un role autorise. Les deux
+            // sources doivent etre des entiers FCFA : aucune conversion ni
+            // arrondi n'est applique a une valeur decimalle.
+            $requestedPrice = $item['unit_price'] ?? null;
+            $unitPrice = $this->assertFcfaIntegerPrice(
+                $requestedPrice !== null ? $requestedPrice : $product->sale_price,
+                "items.{$index}.unit_price",
+            );
 
             $lines[] = [
                 'product' => $product,
@@ -1049,6 +1047,35 @@ class SaleService
         }
 
         return $lines;
+    }
+
+    /**
+     * Valide et retourne un prix de vente entier en FCFA.
+     *
+     * Les prix historiques restent tels quels en base ; une valeur decimalle
+     * est donc refusee a la vente plutot que d'etre arrondie ou tronquee.
+     *
+     * @throws ValidationException
+     */
+    private function assertFcfaIntegerPrice(mixed $price, string $field): int
+    {
+        if (is_int($price)) {
+            $amount = $price;
+        } elseif (is_float($price) && is_finite($price) && floor($price) === $price) {
+            $amount = (int) $price;
+        } elseif (is_string($price) && preg_match('/^[0-9]+(?:\.0+)?$/', $price) === 1) {
+            $amount = (int) $price;
+        } else {
+            $amount = 0;
+        }
+
+        if ($amount < 1) {
+            throw ValidationException::withMessages([
+                $field => 'Le prix de vente doit être un nombre entier de FCFA supérieur à zéro.',
+            ]);
+        }
+
+        return $amount;
     }
 
     /**
